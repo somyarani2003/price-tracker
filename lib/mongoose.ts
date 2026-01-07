@@ -1,22 +1,35 @@
 import mongoose from "mongoose";
 
-let isConnected = false; // Variable to track the  connection status
+const MONGODB_URI = process.env.MONGODB_URI;
+if (!MONGODB_URI) throw new Error("Please define MONGODB_URI");
 
-export const connectToDB = async () => {
-    mongoose.set('strictQuery',true);
-
-    if(!process.env.MONGODB_URI) return console.log('MONGODB_URI is not connected');
-
-    if(isConnected) return console.log('=> using existing database connection');
-
-    try {
-        await mongoose.connect(process.env.MONGODB_URI);
-        isConnected = true;
-
-        console.log('MongoDB Connected');
-        
-    } catch (error) {
-        console.log(error);
-    }
+interface MongooseCache {
+  conn: typeof mongoose | null;
+  promise: Promise<typeof mongoose> | null;
 }
 
+declare global {
+  var mongooseCache: MongooseCache;
+}
+
+// Use global variable to cache connection across serverless function calls
+const cached = global.mongooseCache || (global.mongooseCache = { conn: null, promise: null });
+
+export const connectToDB = async () => {
+  mongoose.set("strictQuery", true);
+
+  if (cached.conn) {
+    console.log("=> Using existing database connection");
+    return cached.conn;
+  }
+
+  if (!cached.promise) {
+    cached.promise = mongoose.connect(MONGODB_URI).then((mongoose) => {
+      console.log("MongoDB Connected");
+      return mongoose;
+    });
+  }
+
+  cached.conn = await cached.promise;
+  return cached.conn;
+};
