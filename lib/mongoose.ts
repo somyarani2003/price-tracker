@@ -1,25 +1,51 @@
+// lib/mongoose.ts
 import mongoose from "mongoose";
 
-let isConnected: boolean = false;
+type MongooseCache = {
+  conn: typeof mongoose | null;
+  promise: Promise<typeof mongoose> | null;
+};
 
-export const connectToDB = async () => {
-  mongoose.set("strictQuery", true);
+// Extend NodeJS global type
+declare global {
+  // eslint-disable-next-line no-var
+  var mongoose: MongooseCache | undefined;
+}
 
-  if (!process.env.MONGODB_URI) {
-    throw new Error("MONGODB_URI is not defined");
+const cached: MongooseCache = global.mongoose ?? {
+  conn: null,
+  promise: null,
+};
+
+global.mongoose = cached;
+
+export async function connectToDB() {
+  if (cached.conn) {
+    console.log("✅ Using existing MongoDB connection");
+    return cached.conn;
   }
 
-  if (isConnected) {
-    console.log("=> Using existing database connection");
-    return;
+  if (!process.env.MONGODB_URI) {
+    throw new Error("❌ MONGODB_URI is not defined");
+  }
+
+  if (!cached.promise) {
+    console.log("🔗 Creating new MongoDB connection...");
+    cached.promise = mongoose
+      .connect(process.env.MONGODB_URI, {
+        dbName: "price-tracker",
+        bufferCommands: false,
+      })
+      .then((mongoose) => mongoose);
   }
 
   try {
-    await mongoose.connect(process.env.MONGODB_URI);
-    isConnected = true;
-    console.log("MongoDB Connected");
+    cached.conn = await cached.promise;
+    console.log("✅ MongoDB connected");
+    return cached.conn;
   } catch (error) {
-    console.error("MongoDB connection error:", error);
+    cached.promise = null;
+    console.error("❌ MongoDB connection failed:", error);
     throw error;
   }
-};
+}
